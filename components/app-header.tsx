@@ -45,7 +45,7 @@ export function AppHeader({
         {/* The brand is the "home" link. The name stays on the link because the title text is hidden on phones. */}
         <Link
           href="/"
-          aria-label="End-to-End Certificate Manager tool, home"
+          aria-label="End-to-End Certificate Manager, home"
           aria-current={navCurrent("/", pathname) === "page" ? "page" : undefined}
           className="-m-1 flex min-w-0 items-center gap-2.5 rounded-lg p-1 hover:bg-header-foreground/10 focus-ring"
         >
@@ -53,7 +53,7 @@ export function AppHeader({
             <Zap className="h-4 w-4" />
           </div>
           <span className="hidden truncate text-base font-medium tracking-tight lg:inline">
-            End-to-End Certificate Manager tool
+            End-to-End Certificate Manager
           </span>
         </Link>
 
