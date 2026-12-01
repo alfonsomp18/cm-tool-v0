@@ -1,6 +1,6 @@
 # cm-tool-v0
 
-End-to-End Certificate Manager tool — a workspace for configuring and reviewing tax
+End-to-End Certificate Manager — a workspace for configuring and reviewing tax
 authorities across projects, built on Next.js and Supabase.
 
 ## What's here today

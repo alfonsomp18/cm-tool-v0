@@ -12,8 +12,8 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 
 export const metadata: Metadata = {
   title: {
-    default: 'End-to-End Certificate Manager tool',
-    template: '%s · End-to-End Certificate Manager tool',
+    default: 'End-to-End Certificate Manager',
+    template: '%s · End-to-End Certificate Manager',
   },
   description: 'Configuration management and ERP automation studio',
   generator: 'v0.app',
