@@ -1,41 +1,64 @@
 "use client"
 
+import { Fragment } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ArrowLeft } from "lucide-react"
 import { pipelineNav, toolsNav } from "@/lib/nav-config"
+import { navCurrent } from "@/lib/nav-active"
 import { ModuleTabs } from "@/components/module-tabs"
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb"
 
-function matchesItem(pathname: string, href?: string) {
-  if (!href) return false
-  return pathname === href || pathname.startsWith(`${href}/`)
-}
+const sections = [
+  { name: "Project Pipeline", items: pipelineNav },
+  { name: "Tools", items: toolsNav },
+]
 
-function findSection(pathname: string) {
-  if (pipelineNav.some((item) => matchesItem(pathname, item.href))) return "Project Pipeline"
-  if (toolsNav.some((item) => matchesItem(pathname, item.href))) return "Tools"
-  return null
+// The trail above the title: Home, then the section, then (only on a sub-page such as Settings) the module
+// itself as the way back to its overview. The current page isn't repeated; the heading below names it.
+function trail(pathname: string) {
+  const crumbs: { label: string; href?: string }[] = [{ label: "Home", href: "/" }]
+  for (const section of sections) {
+    const item = section.items.find((i) => navCurrent(i.href, pathname))
+    if (!item) continue
+    crumbs.push({ label: section.name })
+    if (navCurrent(item.href, pathname) === "true") crumbs.push({ label: item.label, href: item.href })
+  }
+  return crumbs
 }
 
 export function PageHeader({ title, tabsBasePath }: { title: string; tabsBasePath?: string }) {
   const pathname = usePathname()
-  const section = findSection(pathname)
   const isHome = pathname === "/"
 
   return (
     <div className="border-b border-border bg-card">
       <div className="flex flex-col gap-1 px-4 py-4 md:px-6">
         {!isHome && (
-          <Link
-            href="/"
-            className="mb-1 flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Home
-          </Link>
-        )}
-        {section && (
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{section}</span>
+          <Breadcrumb aria-label="Breadcrumb">
+            <BreadcrumbList className="gap-1.5 text-xs font-medium sm:gap-1.5">
+              {trail(pathname).map((crumb, index) => (
+                <Fragment key={crumb.label}>
+                  {index > 0 && <BreadcrumbSeparator />}
+                  <BreadcrumbItem className="min-h-6">
+                    {crumb.href ? (
+                      // min-h-6 keeps the target at 24px (WCAG 2.5.8) although the text is only 16px tall.
+                      <BreadcrumbLink asChild className="focus-ring -mx-1 inline-flex min-h-6 items-center rounded px-1">
+                        <Link href={crumb.href}>{crumb.label}</Link>
+                      </BreadcrumbLink>
+                    ) : (
+                      <span>{crumb.label}</span>
+                    )}
+                  </BreadcrumbItem>
+                </Fragment>
+              ))}
+            </BreadcrumbList>
+          </Breadcrumb>
         )}
         <h1 className="text-xl font-medium tracking-tight text-foreground">{title}</h1>
       </div>
