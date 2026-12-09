@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { PageHeader } from "@/components/page-header"
 import { AuthoritiesTable } from "@/features/custom-authorities/authorities-table"
+import { NoProjectSelected } from "@/features/custom-authorities/no-project-selected"
 import { createClient } from "@/lib/supabase/server"
 import { mapAuthorityRow, type AuthorityRow } from "@/features/custom-authorities/authorities-data"
 import { getCurrentProject } from "@/lib/current-project"
@@ -8,15 +9,13 @@ import { getCurrentProject } from "@/lib/current-project"
 export const metadata: Metadata = { title: "Custom Authorities" }
 
 export default async function CustomAuthoritiesPage() {
-  const { projectId } = await getCurrentProject()
+  const { projects, projectId } = await getCurrentProject()
 
   if (!projectId) {
     return (
       <>
         <PageHeader title="Custom Authorities" tabsBasePath="/custom-authorities" />
-        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          Select a project from the header to see its authorities.
-        </div>
+        <NoProjectSelected projects={projects} />
       </>
     )
   }

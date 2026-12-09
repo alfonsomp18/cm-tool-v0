@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { Trash2, Play, AlertTriangle, SlidersHorizontal, MoreHorizontal, Copy } from "lucide-react"
+import { Check, Trash2, Play, AlertTriangle, SlidersHorizontal, MoreHorizontal, Copy } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import type { Authority } from "./authorities-data"
 import { cn } from "@/lib/utils"
@@ -50,6 +50,8 @@ const optionalColumns = [
 ] as const
 type ColumnId = (typeof optionalColumns)[number]["id"]
 type Density = "comfortable" | "compact"
+
+const SAVED_CUE_MS = 2000
 
 const VIEW_PREFS_KEY = "authorities-table-view"
 const columnIds = new Set<string>(optionalColumns.map((c) => c.id))
@@ -102,7 +104,20 @@ export function AuthoritiesTable({
   const supabase = useMemo(() => createClient(), [])
   const [rows, setRows] = useState<Authority[]>(initialAuthorities)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set())
+  // Unsaved edits are tracked per cell ("<rowId>:<field>"), not per row, so that saving one cell can never
+  // mark another cell of the same row as saved. The ref is the up-to-date copy for code that runs after an await.
+  const [dirtyCells, setDirtyCells] = useState<Set<string>>(new Set())
+  const dirtyRef = useRef(dirtyCells)
+  const editVersions = useRef(new Map<string, number>())
+  const dirtyRowIds = useMemo(() => new Set([...dirtyCells].map((key) => key.split(":")[0])), [dirtyCells])
+  // Brief "Saved" confirmation once a row has nothing left to save.
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set())
+  const [announcement, setAnnouncement] = useState("")
+  const savedTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  useEffect(() => {
+    const timers = savedTimers.current
+    return () => timers.forEach(clearTimeout)
+  }, [])
   const [search, setSearch] = useState("")
   const [actionFilter, setActionFilter] = useState<string>("all")
   const [typeFilter, setTypeFilter] = useState<string>("all")
@@ -183,30 +198,73 @@ export function AuthoritiesTable({
     })
   }
 
+  function changeDirtyCells(change: (cells: Set<string>) => void) {
+    const next = new Set(dirtyRef.current)
+    change(next)
+    dirtyRef.current = next
+    setDirtyCells(next)
+  }
+
+  function hideSaved(id: string) {
+    clearTimeout(savedTimers.current.get(id))
+    savedTimers.current.delete(id)
+    setSavedIds((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+  }
+
+  function showSaved(id: string, name: string) {
+    hideSaved(id)
+    setSavedIds((prev) => new Set(prev).add(id))
+    setAnnouncement(`Saved changes to ${name}`)
+    savedTimers.current.set(
+      id,
+      setTimeout(() => {
+        hideSaved(id)
+        setAnnouncement("")
+      }, SAVED_CUE_MS),
+    )
+  }
+
+  function forgetRows(ids: string[]) {
+    changeDirtyCells((cells) => {
+      cells.forEach((key) => ids.includes(key.split(":")[0]) && cells.delete(key))
+    })
+    ids.forEach(hideSaved)
+  }
+
   function updateField(id: string, field: EditableField, value: string) {
+    const key = `${id}:${field}`
+    editVersions.current.set(key, (editVersions.current.get(key) ?? 0) + 1)
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)))
-    setDirtyIds((prev) => new Set(prev).add(id))
+    changeDirtyCells((cells) => cells.add(key))
+    hideSaved(id)
   }
 
   async function persistField(id: string, field: EditableField) {
-    if (!dirtyIds.has(id)) return
+    const key = `${id}:${field}`
+    if (!dirtyRef.current.has(key)) return
     const row = rows.find((r) => r.id === id)
     if (!row) return
+    const version = editVersions.current.get(key)
 
     const { error } = await supabase
       .from("authorities")
       .update({ [editableColumns[field]]: row[field] })
       .eq("id", id)
 
+    // A failed cell stays marked, so leaving it again retries.
     if (error) {
       toast.error(`Couldn't save "${row.name}": ${error.message}`)
       return
     }
-    setDirtyIds((prev) => {
-      const next = new Set(prev)
-      next.delete(id)
-      return next
-    })
+    // Edited again while this save was in flight (the newer value is still unsaved), or already cleared.
+    if (editVersions.current.get(key) !== version || !dirtyRef.current.has(key)) return
+    changeDirtyCells((cells) => cells.delete(key))
+    if (![...dirtyRef.current].some((other) => other.startsWith(`${id}:`))) showSaved(id, row.name)
   }
 
   async function removeRow(id: string, name: string) {
@@ -221,11 +279,7 @@ export function AuthoritiesTable({
       next.delete(id)
       return next
     })
-    setDirtyIds((prev) => {
-      const next = new Set(prev)
-      next.delete(id)
-      return next
-    })
+    forgetRows([id])
     toast.success(`Deleted "${name}"`)
   }
 
@@ -237,11 +291,7 @@ export function AuthoritiesTable({
       return
     }
     setRows((prev) => prev.filter((r) => !selected.has(r.id)))
-    setDirtyIds((prev) => {
-      const next = new Set(prev)
-      ids.forEach((id) => next.delete(id))
-      return next
-    })
+    forgetRows(ids)
     setSelected(new Set())
     toast.success(`Deleted ${ids.length} ${ids.length === 1 ? "authority" : "authorities"}`)
   }
@@ -256,6 +306,11 @@ export function AuthoritiesTable({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
+      {/* Always mounted so screen readers hear the message when it changes. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
       {fetchError && (
         <div className="mx-4 md:mx-6 mt-4 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -268,12 +323,14 @@ export function AuthoritiesTable({
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <input
             type="search"
+            aria-label="Search authorities"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, type, ERP code..."
             className="min-w-64 flex-1 rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:border-ring focus-ring"
           />
           <select
+            aria-label="Filter by action"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
             className="rounded-lg border border-transparent bg-transparent px-3 py-2 text-sm text-muted-foreground outline-none hover:border-input hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-ring"
@@ -286,6 +343,7 @@ export function AuthoritiesTable({
             ))}
           </select>
           <select
+            aria-label="Filter by type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             className="rounded-lg border border-transparent bg-transparent px-3 py-2 text-sm text-muted-foreground outline-none hover:border-input hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-ring"
@@ -404,14 +462,24 @@ export function AuthoritiesTable({
                     cellY,
                   )}
                 >
-                  <div className="flex items-center gap-1.5">
-                    {dirtyIds.has(a.id) && (
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
-                        title="Unsaved changes"
-                      />
-                    )}
+                  <div className="relative flex items-center">
+                    {/* Sits in the cell's left padding, so the name doesn't shift when a marker appears. */}
+                    <span className="absolute -left-3 flex w-3 justify-center">
+                      {dirtyRowIds.has(a.id) ? (
+                        <span
+                          role="img"
+                          aria-label="Unsaved changes"
+                          title="Unsaved changes"
+                          className="h-1.5 w-1.5 rounded-full bg-warning"
+                        />
+                      ) : savedIds.has(a.id) ? (
+                        <span role="img" aria-label="Saved" title="Saved">
+                          <Check className="h-3 w-3 text-success" strokeWidth={3} />
+                        </span>
+                      ) : null}
+                    </span>
                     <input
+                      aria-label="Authority name"
                       value={a.name}
                       onChange={(e) => updateField(a.id, "name", e.target.value)}
                       onBlur={() => persistField(a.id, "name")}
@@ -425,6 +493,7 @@ export function AuthoritiesTable({
                 {show("type") && (
                   <td className={cn("px-3", cellY)}>
                     <input
+                      aria-label={`Type for ${a.name}`}
                       value={a.type}
                       onChange={(e) => updateField(a.id, "type", e.target.value)}
                       onBlur={() => persistField(a.id, "type")}
@@ -438,6 +507,7 @@ export function AuthoritiesTable({
                 {show("erpCode") && (
                   <td className={cn("px-3", cellY)}>
                     <input
+                      aria-label={`ERP code for ${a.name}`}
                       value={a.erpCode}
                       onChange={(e) => updateField(a.id, "erpCode", e.target.value)}
                       onBlur={() => persistField(a.id, "erpCode")}
