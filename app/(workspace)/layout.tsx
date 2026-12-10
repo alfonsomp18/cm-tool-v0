@@ -2,7 +2,6 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppHeader } from "@/components/app-header"
-import { MenuBar } from "@/components/menu-bar"
 import { MobileNavDrawer, MobileNavProvider } from "@/components/mobile-nav"
 import { MAIN_CONTENT_ID, SkipLink } from "@/components/skip-link"
 import { NoProjectsState, ProjectsLoadError } from "@/components/workspace-empty-states"
@@ -28,7 +27,6 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
       <MobileNavProvider>
         <div className="flex h-dvh flex-col overflow-hidden bg-background font-sans text-foreground">
           <SkipLink />
-          <MenuBar />
           <AppHeader projects={projects} userEmail={userEmail} projectsError={projectsError} />
 
           <div className="flex flex-1 overflow-hidden">

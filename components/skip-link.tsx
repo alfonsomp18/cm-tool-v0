@@ -1,7 +1,7 @@
 export const MAIN_CONTENT_ID = "main-content"
 
 // First focusable element on the page: invisible until a keyboard user tabs to it, then it jumps past the
-// menu bar, header and sidebar to the page content.
+// header and sidebar to the page content.
 export function SkipLink() {
   return (
     <a
