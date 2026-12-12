@@ -1,13 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
-import { AlertTriangle, Zap, LogOut } from "lucide-react"
+import { usePathname } from "next/navigation"
+import { AlertTriangle, Zap } from "lucide-react"
 import { navCurrent } from "@/lib/nav-active"
 import { useProject } from "@/lib/project-context"
-import { ThemeToggle } from "@/components/theme-toggle"
+import { AccountMenu } from "@/components/account-menu"
 import { MobileNavTrigger } from "@/components/mobile-nav"
-import { createClient } from "@/lib/supabase/client"
 
 interface ProjectOption {
   id: string
@@ -25,15 +24,7 @@ export function AppHeader({
   projectsError?: string | null
 }) {
   const pathname = usePathname()
-  const router = useRouter()
   const { selectedProject, setSelectedProject } = useProject()
-
-  async function handleSignOut() {
-    const supabase = createClient()
-    await supabase.auth.signOut()
-    router.push("/login")
-    router.refresh()
-  }
 
   return (
     // --ring is the brand blue, which would vanish on the blue bar, so focus rings inside the header are white.
@@ -86,20 +77,8 @@ export function AppHeader({
             </span>
           )}
 
-          <div className="flex shrink-0 items-center gap-1 border-l border-header-foreground/30 pl-2 sm:gap-2 sm:pl-3">
-            <span className="hidden max-w-[10rem] truncate text-xs text-header-foreground/85 lg:inline" title={userEmail}>
-              {userEmail}
-            </span>
-            <ThemeToggle className="text-header-foreground/85 hover:bg-header-foreground/10 hover:text-header-foreground active:bg-header-foreground/15" />
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="Sign out"
-              title="Sign out"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-header-foreground/85 hover:bg-header-foreground/10 hover:text-header-foreground active:bg-header-foreground/15"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+          <div className="shrink-0 border-l border-header-foreground/30 pl-2 sm:pl-3">
+            <AccountMenu email={userEmail} />
           </div>
         </div>
       </div>

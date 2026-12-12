@@ -20,10 +20,27 @@ const choices = [
 
 type Choice = (typeof choices)[number]["value"]
 
+// The System / Light / Dark radio items, shared by the sign-in pages' toggle below and the account menu.
+export function ThemeChoiceItems() {
+  const { theme, setTheme } = useTheme()
+  const current = theme ?? "system"
+
+  return (
+    <DropdownMenuRadioGroup aria-label="Theme" value={current} onValueChange={(v) => setTheme(v as Choice)}>
+      {choices.map(({ value, label, icon: Icon }) => (
+        <DropdownMenuRadioItem key={value} value={value}>
+          <Icon className="h-4 w-4" />
+          {label}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  )
+}
+
 // A three-way choice instead of a sun/moon flip: the flip sets an explicit theme on the first click, so there
 // was no way back to "follow my operating system".
 export function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme } = useTheme()
+  const { theme } = useTheme()
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => setMounted(true), [])
@@ -49,14 +66,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-36">
-        <DropdownMenuRadioGroup value={current.value} onValueChange={(v) => setTheme(v as Choice)}>
-          {choices.map(({ value, label: itemLabel, icon: ItemIcon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <ItemIcon className="h-4 w-4" />
-              {itemLabel}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        <ThemeChoiceItems />
       </DropdownMenuContent>
     </DropdownMenu>
   )
