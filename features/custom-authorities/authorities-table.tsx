@@ -470,7 +470,7 @@ export function AuthoritiesTable({
                           role="img"
                           aria-label="Unsaved changes"
                           title="Unsaved changes"
-                          className="h-1.5 w-1.5 rounded-full bg-warning"
+                          className="h-1.5 w-1.5 rounded-full bg-warning forced-colors:bg-[CanvasText]"
                         />
                       ) : savedIds.has(a.id) ? (
                         <span role="img" aria-label="Saved" title="Saved">

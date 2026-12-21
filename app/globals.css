@@ -175,6 +175,18 @@
     @apply bg-background text-foreground;
   }
 
+  /* Windows high contrast. Menu items use `outline-hidden`, which leaves a transparent outline that this mode
+     paints, boxing every item. Keep the outline for the highlighted one only. */
+  @media (forced-colors: active) {
+    [role^="menuitem"]:not([data-highlighted]) {
+      outline-color: Canvas !important;
+    }
+    [role^="menuitem"][data-highlighted] {
+      outline: 2px solid Highlight !important;
+      outline-offset: -2px !important;
+    }
+  }
+
   /* Honor the OS "reduce motion" setting for everything at once: the skeleton pulse, menu/dialog/drawer/
      tooltip entrances, toasts, and hover/focus transitions. Durations are near-zero rather than "none" so
      animationend/transitionend still fire; Radix waits for them before unmounting closed menus and dialogs. */
