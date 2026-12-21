@@ -62,9 +62,11 @@ function SectionHeader({
 }
 
 // Step badge colors. Measured label contrast on each fill: 4.58:1 (current, light) up to 7.81:1; see the spec.
+// forced-colors (Windows high contrast) drops fills, so done gets a ring and current keeps a system-color fill.
 const badgeStyle: Record<StepState, string> = {
-  done: "bg-success text-success-foreground",
-  active: "bg-primary text-primary-foreground",
+  done: "bg-success text-success-foreground forced-colors:border forced-colors:border-[CanvasText]",
+  active:
+    "bg-primary text-primary-foreground forced-colors:forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]",
   todo: "border border-border text-muted-foreground",
 }
 const stateText: Record<StepState, string> = {
@@ -119,7 +121,7 @@ function NavRow({
           aria-hidden="true"
           className={cn(
             "absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-card",
-            step === "done" ? "bg-success" : "bg-primary",
+            step === "done" ? "bg-success forced-colors:bg-[CanvasText]" : "bg-primary forced-colors:bg-[Highlight]",
           )}
         />
       ) : null}
@@ -151,7 +153,7 @@ function NavRow({
           layout,
           "relative",
           active
-            ? "bg-primary/10 font-semibold text-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-primary"
+            ? "bg-primary/10 font-semibold text-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-primary forced-colors:before:bg-[Highlight]"
             : rowIdle,
         )}
       >

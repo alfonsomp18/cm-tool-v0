@@ -37,8 +37,9 @@ export function ModuleTabs({ basePath }: { basePath: string }) {
             className={cn(
               "focus-ring rounded-t-sm border-b-2 px-3 py-2 text-sm font-medium transition-colors",
               current
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+                ? "border-primary text-primary forced-colors:border-[Highlight]"
+                // forced-colors paints transparent borders, which would underline every tab.
+                : "border-transparent text-muted-foreground hover:text-foreground forced-colors:border-[Canvas]",
             )}
           >
             {tab.label}
