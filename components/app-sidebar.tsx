@@ -7,6 +7,7 @@ import { Workflow, Wrench, ChevronDown, Check, Search, X, PanelLeftClose, PanelL
 import { homeNav, pipelineNav, toolsNav, type NavItem } from "@/lib/nav-config"
 import { navCurrent } from "@/lib/nav-active"
 import { stepStates, type StepState } from "@/lib/pipeline-progress"
+import { SidebarResizeHandle, useSidebarWidth } from "@/components/sidebar-resizer"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
@@ -196,6 +197,11 @@ export function AppSidebar({ className, collapsible = false }: { className?: str
     }
   }, [collapsed])
 
+  // Only the desktop sidebar can be resized; the phone drawer has its own width.
+  const sidebarWidth = useSidebarWidth()
+  const [resizing, setResizing] = useState(false)
+  const resizable = collapsible && !collapsed
+
   function setCollapsed(next: boolean) {
     setSavedCollapsed(next)
     if (next) setQuery("")
@@ -239,9 +245,12 @@ export function AppSidebar({ className, collapsible = false }: { className?: str
 
   return (
     <aside
+      id={`${sectionId}-sidebar`}
       aria-label="Sidebar"
+      style={resizable && sidebarWidth.width !== null ? { width: sidebarWidth.width } : undefined}
       className={cn(
-        "flex shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200",
+        "relative flex shrink-0 flex-col border-r border-border bg-card",
+        !resizing && "transition-[width] duration-200",
         collapsed ? "w-14" : "w-72",
         className,
       )}
@@ -369,6 +378,10 @@ export function AppSidebar({ className, collapsible = false }: { className?: str
             </button>
           </CollapsedTooltip>
         </div>
+      )}
+
+      {resizable && (
+        <SidebarResizeHandle controls={`${sectionId}-sidebar`} onDraggingChange={setResizing} {...sidebarWidth} />
       )}
     </aside>
   )
