@@ -36,7 +36,11 @@ const actionOptions: Authority["action"][] = ["Create", "Existing", "Update"]
 const editableColumns = { name: "name", type: "type", erpCode: "erp_code" } as const
 type EditableField = keyof typeof editableColumns
 
-type PendingDelete = { type: "bulk" } | { type: "row"; id: string; name: string }
+type PendingDelete = { type: "bulk"; count: number; hidden: number } | { type: "row"; id: string; name: string }
+
+// The database reports no error when its access rules (an expired session, say) or an earlier delete leave
+// nothing to change, so writes ask for the affected ids back and treat none as a failure.
+const NOTHING_CHANGED = "nothing was changed. Reload the page to check, and sign in again if asked."
 
 // The name column (and the checkbox and row-menu columns around it) are always shown.
 const optionalColumns = [
@@ -121,7 +125,9 @@ export function AuthoritiesTable({
   const [search, setSearch] = useState("")
   const [actionFilter, setActionFilter] = useState<string>("all")
   const [typeFilter, setTypeFilter] = useState<string>("all")
+  // Kept after the dialog closes, so its text doesn't change while it fades out.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [density, setDensity] = useState<Density>("comfortable")
   const [hiddenColumns, setHiddenColumns] = useState<Set<ColumnId>>(new Set())
@@ -190,6 +196,11 @@ export function AuthoritiesTable({
     })
   }
 
+  function askToDelete(next: PendingDelete) {
+    setPendingDelete(next)
+    setDeleteOpen(true)
+  }
+
   function toggleSelectAll() {
     setSelected((prev) => {
       const next = new Set(prev)
@@ -251,14 +262,15 @@ export function AuthoritiesTable({
     if (!row) return
     const version = editVersions.current.get(key)
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("authorities")
       .update({ [editableColumns[field]]: row[field] })
       .eq("id", id)
+      .select("id")
 
     // A failed cell stays marked, so leaving it again retries.
-    if (error) {
-      toast.error(`Couldn't save "${row.name}": ${error.message}`)
+    if (error || !data?.length) {
+      toast.error(`Couldn't save "${row.name}": ${error?.message ?? NOTHING_CHANGED}`)
       return
     }
     // Edited again while this save was in flight (the newer value is still unsaved), or already cleared.
@@ -268,9 +280,9 @@ export function AuthoritiesTable({
   }
 
   async function removeRow(id: string, name: string) {
-    const { error } = await supabase.from("authorities").delete().eq("id", id)
-    if (error) {
-      toast.error(`Couldn't delete "${name}": ${error.message}`)
+    const { data, error } = await supabase.from("authorities").delete().eq("id", id).select("id")
+    if (error || !data?.length) {
+      toast.error(`Couldn't delete "${name}": ${error?.message ?? NOTHING_CHANGED}`)
       return
     }
     setRows((prev) => prev.filter((r) => r.id !== id))
@@ -285,15 +297,19 @@ export function AuthoritiesTable({
 
   async function deleteSelected() {
     const ids = [...selected]
-    const { error } = await supabase.from("authorities").delete().in("id", ids)
+    const { data, error } = await supabase.from("authorities").delete().in("id", ids).select("id")
     if (error) {
       toast.error(`Couldn't delete selected authorities: ${error.message}`)
       return
     }
-    setRows((prev) => prev.filter((r) => !selected.has(r.id)))
-    forgetRows(ids)
-    setSelected(new Set())
-    toast.success(`Deleted ${ids.length} ${ids.length === 1 ? "authority" : "authorities"}`)
+    // Only drop what the database says it deleted; the rest stays listed and selected.
+    const deleted = new Set<string>((data ?? []).map((r: { id: string }) => r.id))
+    setRows((prev) => prev.filter((r) => !deleted.has(r.id)))
+    setSelected((prev) => new Set([...prev].filter((id) => !deleted.has(id))))
+    forgetRows([...deleted])
+    if (deleted.size) toast.success(`Deleted ${deleted.size} ${deleted.size === 1 ? "authority" : "authorities"}`)
+    const failed = ids.length - deleted.size
+    if (failed) toast.error(`Couldn't delete ${failed} of ${ids.length}: ${NOTHING_CHANGED}`)
   }
 
   async function confirmPendingDelete() {
@@ -301,7 +317,7 @@ export function AuthoritiesTable({
     if (pendingDelete?.type === "bulk") await deleteSelected()
     else if (pendingDelete?.type === "row") await removeRow(pendingDelete.id, pendingDelete.name)
     setIsDeleting(false)
-    setPendingDelete(null)
+    setDeleteOpen(false)
   }
 
   return (
@@ -394,7 +410,13 @@ export function AuthoritiesTable({
             {selected.size} of {rows.length} selected
           </span>
           <button
-            onClick={() => setPendingDelete({ type: "bulk" })}
+            onClick={() =>
+              askToDelete({
+                type: "bulk",
+                count: selected.size,
+                hidden: selected.size - filteredRows.filter((r) => selected.has(r.id)).length,
+              })
+            }
             disabled={selected.size === 0}
             className="flex items-center gap-1.5 rounded-lg border border-destructive px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           >
@@ -556,7 +578,7 @@ export function AuthoritiesTable({
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
-                        onSelect={() => setPendingDelete({ type: "row", id: a.id, name: a.name })}
+                        onSelect={() => askToDelete({ type: "row", id: a.id, name: a.name })}
                       >
                         <Trash2 />
                         Delete
@@ -589,23 +611,32 @@ export function AuthoritiesTable({
         </Tooltip>
       </div>
 
-      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => !open && !isDeleting && setPendingDelete(null)}>
+      <AlertDialog open={deleteOpen} onOpenChange={(open) => !open && !isDeleting && setDeleteOpen(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDelete?.type === "bulk"
-                ? `Delete ${selected.size} ${selected.size === 1 ? "authority" : "authorities"}?`
+                ? `Delete ${pendingDelete.count} ${pendingDelete.count === 1 ? "authority" : "authorities"}?`
                 : `Delete "${pendingDelete?.type === "row" ? pendingDelete.name : ""}"?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               This can&apos;t be undone. This will permanently remove{" "}
               {pendingDelete?.type === "bulk" ? "the selected authorities" : "this authority"} from the database.
+              {pendingDelete?.type === "bulk" && pendingDelete.hidden > 0 && (
+                <strong className="mt-2 block font-medium text-foreground">
+                  {pendingDelete.hidden} of them {pendingDelete.hidden === 1 ? "is" : "are"} hidden by your search or
+                  filters.
+                </strong>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={confirmPendingDelete}
+              onClick={(e) => {
+                e.preventDefault() // Stay open, showing "Deleting...", until the database answers.
+                confirmPendingDelete()
+              }}
               disabled={isDeleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
