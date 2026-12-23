@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { AuthCard } from "@/components/auth-card"
@@ -29,6 +29,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const emailRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -43,6 +44,8 @@ export default function LoginPage() {
     setMode(next)
     setError(null)
     setInfo(null)
+    // The button that was clicked may disappear with the old mode, which would drop focus to the page.
+    emailRef.current?.focus()
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -99,6 +102,7 @@ export default function LoginPage() {
         <div className="flex flex-col gap-2">
           <Label htmlFor="email">Email</Label>
           <Input
+            ref={emailRef}
             id="email"
             type="email"
             autoComplete="email"
@@ -130,7 +134,13 @@ export default function LoginPage() {
               minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              aria-describedby={mode === "sign-up" ? "password-hint" : undefined}
             />
+            {mode === "sign-up" && (
+              <p id="password-hint" className="text-xs text-muted-foreground">
+                At least 6 characters.
+              </p>
+            )}
           </div>
         )}
 
@@ -139,11 +149,10 @@ export default function LoginPage() {
             {error}
           </p>
         )}
-        {info && (
-          <p role="status" className="text-sm text-success">
-            {info}
-          </p>
-        )}
+        {/* Always in the page: screen readers can miss a live region that appears already filled. */}
+        <p role="status" className={info ? "text-sm text-success" : "sr-only"}>
+          {info}
+        </p>
 
         <Button type="submit" disabled={loading} className="w-full">
           {loading ? "Please wait..." : copy[mode].submit}
