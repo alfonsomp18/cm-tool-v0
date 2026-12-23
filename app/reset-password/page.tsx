@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
@@ -15,6 +15,8 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [mismatch, setMismatch] = useState(false)
+  const confirmRef = useRef<HTMLInputElement>(null)
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -22,6 +24,8 @@ export default function ResetPasswordPage() {
 
     if (password !== confirmPassword) {
       setError("Passwords don't match.")
+      setMismatch(true)
+      confirmRef.current?.focus()
       return
     }
 
@@ -51,24 +55,33 @@ export default function ResetPasswordPage() {
             required
             minLength={6}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              setMismatch(false)
+            }}
           />
         </div>
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="confirm-password">Confirm new password</Label>
           <PasswordInput
+            ref={confirmRef}
             id="confirm-password"
+            aria-invalid={mismatch || undefined}
+            aria-describedby={mismatch ? "password-error" : undefined}
             autoComplete="new-password"
             required
             minLength={6}
             value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value)
+              setMismatch(false)
+            }}
           />
         </div>
 
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p id="password-error" role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
