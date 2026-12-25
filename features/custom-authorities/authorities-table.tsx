@@ -35,6 +35,8 @@ const actionOptions: Authority["action"][] = ["Create", "Existing", "Update"]
 
 const editableColumns = { name: "name", type: "type", erpCode: "erp_code" } as const
 type EditableField = keyof typeof editableColumns
+// An ERP code may be empty (not assigned yet); a name or type may not.
+const requiredFields: Partial<Record<EditableField, string>> = { name: "Name", type: "Type" }
 
 type PendingDelete = { type: "bulk"; count: number; hidden: number } | { type: "row"; id: string; name: string }
 
@@ -113,6 +115,9 @@ export function AuthoritiesTable({
   const [dirtyCells, setDirtyCells] = useState<Set<string>>(new Set())
   const dirtyRef = useRef(dirtyCells)
   const editVersions = useRef(new Map<string, number>())
+  // What the database holds for each edited cell, to go back to, and the edit each pending save is carrying.
+  const savedValues = useRef(new Map<string, string>())
+  const savingVersions = useRef(new Map<string, number | undefined>())
   const dirtyRowIds = useMemo(() => new Set([...dirtyCells].map((key) => key.split(":")[0])), [dirtyCells])
   // Brief "Saved" confirmation once a row has nothing left to save.
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set())
@@ -247,12 +252,43 @@ export function AuthoritiesTable({
     ids.forEach(hideSaved)
   }
 
+  // Closing or reloading the tab would silently drop an edit that isn't saved (still typing, or the save failed).
+  const hasUnsaved = dirtyCells.size > 0
+  useEffect(() => {
+    if (!hasUnsaved) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [hasUnsaved])
+
   function updateField(id: string, field: EditableField, value: string) {
     const key = `${id}:${field}`
+    const before = rows.find((r) => r.id === id)
+    if (before && !savedValues.current.has(key)) savedValues.current.set(key, before[field])
     editVersions.current.set(key, (editVersions.current.get(key) ?? 0) + 1)
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)))
     changeDirtyCells((cells) => cells.add(key))
     hideSaved(id)
+  }
+
+  function revertField(id: string, field: EditableField) {
+    const key = `${id}:${field}`
+    const saved = savedValues.current.get(key)
+    if (saved === undefined) return
+    editVersions.current.set(key, (editVersions.current.get(key) ?? 0) + 1)
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: saved } : r)))
+    // A save already on its way will overwrite this value, so keep the cell marked to write it back.
+    changeDirtyCells((cells) => (savingVersions.current.has(key) ? cells.add(key) : cells.delete(key)))
+  }
+
+  function onCellKeyDown(e: React.KeyboardEvent, id: string, field: EditableField) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      persistField(id, field)
+    } else if (e.key === "Escape" && dirtyRef.current.has(`${id}:${field}`)) {
+      e.preventDefault()
+      revertField(id, field)
+    }
   }
 
   async function persistField(id: string, field: EditableField) {
@@ -260,19 +296,30 @@ export function AuthoritiesTable({
     if (!dirtyRef.current.has(key)) return
     const row = rows.find((r) => r.id === id)
     if (!row) return
+    const required = requiredFields[field]
+    if (required && !row[field].trim()) {
+      revertField(id, field)
+      toast.error(`${required} can't be empty`)
+      return
+    }
     const version = editVersions.current.get(key)
+    // Enter and then leaving the cell must not send the same edit twice.
+    if (savingVersions.current.has(key) && savingVersions.current.get(key) === version) return
+    savingVersions.current.set(key, version)
 
     const { data, error } = await supabase
       .from("authorities")
       .update({ [editableColumns[field]]: row[field] })
       .eq("id", id)
       .select("id")
+    if (savingVersions.current.get(key) === version) savingVersions.current.delete(key)
 
     // A failed cell stays marked, so leaving it again retries.
     if (error || !data?.length) {
       toast.error(`Couldn't save "${row.name}": ${error?.message ?? NOTHING_CHANGED}`)
       return
     }
+    savedValues.current.set(key, row[field])
     // Edited again while this save was in flight (the newer value is still unsaved), or already cleared.
     if (editVersions.current.get(key) !== version || !dirtyRef.current.has(key)) return
     changeDirtyCells((cells) => cells.delete(key))
@@ -505,6 +552,7 @@ export function AuthoritiesTable({
                       value={a.name}
                       onChange={(e) => updateField(a.id, "name", e.target.value)}
                       onBlur={() => persistField(a.id, "name")}
+                      onKeyDown={(e) => onCellKeyDown(e, a.id, "name")}
                       className={cn(
                         "w-full rounded-lg border border-transparent bg-transparent px-2 text-sm outline-none hover:border-input focus:bg-background focus-visible:border-ring focus-ring",
                         inputY,
@@ -519,6 +567,7 @@ export function AuthoritiesTable({
                       value={a.type}
                       onChange={(e) => updateField(a.id, "type", e.target.value)}
                       onBlur={() => persistField(a.id, "type")}
+                      onKeyDown={(e) => onCellKeyDown(e, a.id, "type")}
                       className={cn(
                         "w-24 rounded-lg border border-transparent bg-transparent px-2 text-sm outline-none hover:border-input focus:bg-background focus-visible:border-ring focus-ring",
                         inputY,
@@ -533,6 +582,7 @@ export function AuthoritiesTable({
                       value={a.erpCode}
                       onChange={(e) => updateField(a.id, "erpCode", e.target.value)}
                       onBlur={() => persistField(a.id, "erpCode")}
+                      onKeyDown={(e) => onCellKeyDown(e, a.id, "erpCode")}
                       className={cn(
                         "w-24 rounded-lg border border-transparent bg-transparent px-2 text-sm outline-none hover:border-input focus:bg-background focus-visible:border-ring focus-ring",
                         inputY,
