@@ -7,6 +7,7 @@ import { navCurrent } from "@/lib/nav-active"
 import { useProject } from "@/lib/project-context"
 import { AccountMenu } from "@/components/account-menu"
 import { MobileNavTrigger } from "@/components/mobile-nav"
+import { NewProjectDialog } from "@/components/new-project-dialog"
 
 interface ProjectOption {
   id: string
@@ -33,12 +34,13 @@ export function AppHeader({
       <div className="flex items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
         <MobileNavTrigger className="-ml-1 text-header-foreground/85 hover:bg-header-foreground/10 hover:text-header-foreground" />
 
-        {/* The brand is the "home" link. The name stays on the link because the title text is hidden on phones. */}
+        {/* The brand is the "home" link. The name stays on the link because the title text is hidden on phones.
+            On the narrowest screens it makes way for the project switcher; Home is still in the menu. */}
         <Link
           href="/"
           aria-label="End-to-End Certificate Manager, home"
           aria-current={navCurrent("/", pathname) === "page" ? "page" : undefined}
-          className="-m-1 flex min-w-0 items-center gap-2.5 rounded-lg p-1 hover:bg-header-foreground/10 focus-ring"
+          className="-m-1 flex min-w-0 items-center gap-2.5 rounded-lg p-1 hover:bg-header-foreground/10 focus-ring max-[359px]:hidden"
         >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-header-foreground text-header">
             <Zap className="h-4 w-4" />
@@ -66,6 +68,9 @@ export function AppHeader({
               </option>
             ))}
           </select>
+
+          {/* With no projects yet, the page itself shows the create form. */}
+          {projects.length > 0 && !projectsError && <NewProjectDialog />}
 
           {projectsError && (
             <span
