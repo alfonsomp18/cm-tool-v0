@@ -26,6 +26,16 @@ export async function createProject(input: { name: string; environment: string }
   } = await supabase.auth.getUser()
   if (!user) return { error: "Your session has expired. Sign in again." }
 
+  // Two projects with the same name and environment would look identical in the switcher.
+  const { data: existing, error: existingError } = await supabase
+    .from("projects")
+    .select("name")
+    .eq("environment", input.environment)
+  if (existingError) return { error: "Couldn't create the project. Try again." }
+  if (existing.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) {
+    return { error: `You already have a ${input.environment} project with that name.` }
+  }
+
   // RLS only allows inserting a row whose owner_id is the signed-in user.
   const { data, error } = await supabase
     .from("projects")
