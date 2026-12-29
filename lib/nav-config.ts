@@ -43,6 +43,7 @@ export const pipelineNav: NavItem[] = [
     icon: ListChecks,
     step: 1,
     description: "Create and manage the projects your configurations are built in.",
+    implemented: true,
   },
   {
     label: "Data Ingestion",
