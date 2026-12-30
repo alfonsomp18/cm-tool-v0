@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { Check, Trash2, Play, AlertTriangle, SlidersHorizontal, MoreHorizontal, Copy } from "lucide-react"
+import { Check, Trash2, Play, AlertTriangle, SlidersHorizontal, MoreHorizontal, Copy, Plus } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import type { Authority } from "./authorities-data"
+import { AddAuthorityDialog } from "./add-authority-dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -101,9 +102,11 @@ function CountPill({ value }: { value: number }) {
 }
 
 export function AuthoritiesTable({
+  projectId,
   initialAuthorities,
   fetchError,
 }: {
+  projectId: string
   initialAuthorities: Authority[]
   fetchError: string | null
 }) {
@@ -134,6 +137,10 @@ export function AuthoritiesTable({
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  // The row to move to once the dialog has closed, and the button to go back to if nothing was added.
+  const addedId = useRef<string | null>(null)
+  const addOpener = useRef<HTMLButtonElement | null>(null)
   const [density, setDensity] = useState<Density>("comfortable")
   const [hiddenColumns, setHiddenColumns] = useState<Set<ColumnId>>(new Set())
   const [prefsLoaded, setPrefsLoaded] = useState(false)
@@ -204,6 +211,30 @@ export function AuthoritiesTable({
   function askToDelete(next: PendingDelete) {
     setPendingDelete(next)
     setDeleteOpen(true)
+  }
+
+  function openAdd(opener: HTMLButtonElement) {
+    addOpener.current = opener
+    addedId.current = null
+    setAddOpen(true)
+  }
+
+  function onAdded(authority: Authority) {
+    addedId.current = authority.id
+    setRows((prev) => [...prev, authority])
+    // Don't leave the new row hidden behind the current search or filters.
+    setSearch("")
+    setActionFilter("all")
+    setTypeFilter("all")
+    toast.success(`Added "${authority.name}"`)
+  }
+
+  // Focusing the new row's checkbox also scrolls it into view (and doesn't open a phone keyboard).
+  function focusAfterAdd(e: Event) {
+    e.preventDefault()
+    const added = addedId.current && document.getElementById(`select-${addedId.current}`)
+    if (added) added.focus()
+    else addOpener.current?.focus()
   }
 
   function toggleSelectAll() {
@@ -452,10 +483,14 @@ export function AuthoritiesTable({
           </DropdownMenu>
         </div>
 
-        <div className="flex items-center gap-3 md:border-l md:border-border md:pl-3">
+        <div className="flex flex-wrap items-center gap-3 md:border-l md:border-border md:pl-3">
           <span className="text-xs text-muted-foreground">
             {selected.size} of {rows.length} selected
           </span>
+          <Button className="h-9 gap-1.5" onClick={(e) => openAdd(e.currentTarget)}>
+            <Plus />
+            Add authority
+          </Button>
           <button
             onClick={() =>
               askToDelete({
@@ -475,7 +510,8 @@ export function AuthoritiesTable({
 
       {/* Generated banner */}
       <div className="mx-4 md:mx-6 mb-3 rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
-        <span className="font-semibold text-foreground">{rows.length}</span> authorities generated
+        <span className="font-semibold text-foreground">{rows.length}</span>{" "}
+        {rows.length === 1 ? "authority" : "authorities"} in this project
       </div>
 
       {/* Table */}
@@ -520,6 +556,7 @@ export function AuthoritiesTable({
               <tr key={a.id} className="group border-t border-border hover:bg-muted">
                 <td className={cn("sticky left-0 z-10 w-10 min-w-10 bg-card px-3 group-hover:bg-muted", cellY)}>
                   <Checkbox
+                    id={`select-${a.id}`}
                     checked={selected.has(a.id)}
                     onCheckedChange={() => toggle(a.id)}
                     aria-label={`Select ${a.name}`}
@@ -660,6 +697,17 @@ export function AuthoritiesTable({
           <TooltipContent side="top">Execution isn&apos;t available yet. Coming soon.</TooltipContent>
         </Tooltip>
       </div>
+
+      <AddAuthorityDialog
+        supabase={supabase}
+        projectId={projectId}
+        typeOptions={typeOptions}
+        actionOptions={actionOptions}
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={onAdded}
+        onCloseAutoFocus={focusAfterAdd}
+      />
 
       <AlertDialog open={deleteOpen} onOpenChange={(open) => !open && !isDeleting && setDeleteOpen(false)}>
         <AlertDialogContent>

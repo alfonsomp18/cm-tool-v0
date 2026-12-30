@@ -32,7 +32,7 @@ export default async function CustomAuthoritiesPage() {
   return (
     <>
       <PageHeader title="Custom Authorities" tabsBasePath="/custom-authorities" />
-      <AuthoritiesTable key={projectId} initialAuthorities={authorities} fetchError={error?.message ?? null} />
+      <AuthoritiesTable key={projectId} projectId={projectId} initialAuthorities={authorities} fetchError={error?.message ?? null} />
     </>
   )
 }
