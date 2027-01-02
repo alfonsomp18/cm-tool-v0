@@ -9,6 +9,7 @@ import { AddAuthorityDialog } from "./add-authority-dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   DropdownMenu,
@@ -34,10 +35,10 @@ import {
 
 const actionOptions: Authority["action"][] = ["Create", "Existing", "Update"]
 
-const editableColumns = { name: "name", type: "type", erpCode: "erp_code" } as const
+const editableColumns = { name: "name", type: "type", erpCode: "erp_code", location: "location", action: "action" } as const
 type EditableField = keyof typeof editableColumns
 // An ERP code may be empty (not assigned yet); a name or type may not.
-const requiredFields: Partial<Record<EditableField, string>> = { name: "Name", type: "Type" }
+const requiredFields: Partial<Record<EditableField, string>> = { name: "Name", type: "Type", location: "Location" }
 
 type PendingDelete = { type: "bulk"; count: number; hidden: number } | { type: "row"; id: string; name: string }
 
@@ -133,6 +134,9 @@ export function AuthoritiesTable({
   const [search, setSearch] = useState("")
   const [actionFilter, setActionFilter] = useState<string>("all")
   const [typeFilter, setTypeFilter] = useState<string>("all")
+  // Rows edited since the search or filters last changed. They stay listed, so a row can't vanish
+  // from under the cursor when an edit stops it matching.
+  const [keptIds, setKeptIds] = useState<Set<string>>(new Set())
   // Kept after the dialog closes, so its text doesn't change while it fades out.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -191,6 +195,7 @@ export function AuthoritiesTable({
 
   const query = search.trim().toLowerCase()
   const filteredRows = rows.filter((r) => {
+    if (keptIds.has(r.id)) return true
     if (actionFilter !== "all" && r.action !== actionFilter) return false
     if (typeFilter !== "all" && r.type !== typeFilter) return false
     if (query && !`${r.name} ${r.type} ${r.erpCode}`.toLowerCase().includes(query)) return false
@@ -198,6 +203,12 @@ export function AuthoritiesTable({
   })
 
   const allFilteredSelected = filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.id))
+
+  // Every change to the search or filters goes through here, to let edited rows be filtered again.
+  function changeFilter(set: (value: string) => void, value: string) {
+    set(value)
+    setKeptIds(new Set())
+  }
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -223,7 +234,7 @@ export function AuthoritiesTable({
     addedId.current = authority.id
     setRows((prev) => [...prev, authority])
     // Don't leave the new row hidden behind the current search or filters.
-    setSearch("")
+    changeFilter(setSearch, "")
     setActionFilter("all")
     setTypeFilter("all")
     toast.success(`Added "${authority.name}"`)
@@ -299,6 +310,7 @@ export function AuthoritiesTable({
     editVersions.current.set(key, (editVersions.current.get(key) ?? 0) + 1)
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)))
     changeDirtyCells((cells) => cells.add(key))
+    setKeptIds((prev) => new Set(prev).add(id))
     hideSaved(id)
   }
 
@@ -322,13 +334,15 @@ export function AuthoritiesTable({
     }
   }
 
-  async function persistField(id: string, field: EditableField) {
+  // `picked` is for dropdowns, which save as soon as a value is chosen, before `rows` shows it.
+  async function persistField(id: string, field: EditableField, picked?: string) {
     const key = `${id}:${field}`
     if (!dirtyRef.current.has(key)) return
     const row = rows.find((r) => r.id === id)
     if (!row) return
+    const value = picked ?? row[field]
     const required = requiredFields[field]
-    if (required && !row[field].trim()) {
+    if (required && !value.trim()) {
       revertField(id, field)
       toast.error(`${required} can't be empty`)
       return
@@ -340,7 +354,7 @@ export function AuthoritiesTable({
 
     const { data, error } = await supabase
       .from("authorities")
-      .update({ [editableColumns[field]]: row[field] })
+      .update({ [editableColumns[field]]: value })
       .eq("id", id)
       .select("id")
     if (savingVersions.current.get(key) === version) savingVersions.current.delete(key)
@@ -348,9 +362,11 @@ export function AuthoritiesTable({
     // A failed cell stays marked, so leaving it again retries.
     if (error || !data?.length) {
       toast.error(`Couldn't save "${row.name}": ${error?.message ?? NOTHING_CHANGED}`)
+      // A dropdown has no half-typed text to keep, so it goes back to showing what is saved.
+      if (picked !== undefined && editVersions.current.get(key) === version) revertField(id, field)
       return
     }
-    savedValues.current.set(key, row[field])
+    savedValues.current.set(key, value)
     // Edited again while this save was in flight (the newer value is still unsaved), or already cleared.
     if (editVersions.current.get(key) !== version || !dirtyRef.current.has(key)) return
     changeDirtyCells((cells) => cells.delete(key))
@@ -419,14 +435,14 @@ export function AuthoritiesTable({
             type="search"
             aria-label="Search authorities"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeFilter(setSearch, e.target.value)}
             placeholder="Search by name, type, ERP code..."
             className="min-w-64 flex-1 rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:border-ring focus-ring"
           />
           <select
             aria-label="Filter by action"
             value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
+            onChange={(e) => changeFilter(setActionFilter, e.target.value)}
             className="rounded-lg border border-transparent bg-transparent px-3 py-2 text-sm text-muted-foreground outline-none hover:border-input hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-ring"
           >
             <option value="all">All Actions</option>
@@ -439,10 +455,12 @@ export function AuthoritiesTable({
           <select
             aria-label="Filter by type"
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            onChange={(e) => changeFilter(setTypeFilter, e.target.value)}
             className="rounded-lg border border-transparent bg-transparent px-3 py-2 text-sm text-muted-foreground outline-none hover:border-input hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-ring"
           >
             <option value="all">All Types</option>
+            {/* Editing can remove the last row of the chosen type; keep it listed so the filter still reads right. */}
+            {typeFilter !== "all" && !typeOptions.includes(typeFilter) && <option value={typeFilter}>{typeFilter}</option>}
             {typeOptions.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -627,7 +645,21 @@ export function AuthoritiesTable({
                     />
                   </td>
                 )}
-                {show("location") && <td className={cn("px-3 text-muted-foreground", cellY)}>{a.location}</td>}
+                {show("location") && (
+                  <td className={cn("px-3", cellY)}>
+                    <input
+                      aria-label={`Location for ${a.name}`}
+                      value={a.location}
+                      onChange={(e) => updateField(a.id, "location", e.target.value)}
+                      onBlur={() => persistField(a.id, "location")}
+                      onKeyDown={(e) => onCellKeyDown(e, a.id, "location")}
+                      className={cn(
+                        "w-28 rounded-lg border border-transparent bg-transparent px-2 text-sm outline-none hover:border-input focus:bg-background focus-visible:border-ring focus-ring",
+                        inputY,
+                      )}
+                    />
+                  </td>
+                )}
                 {show("rates") && (
                   <td className={cn("px-3", cellY)}>
                     <CountPill value={a.rates} />
@@ -640,9 +672,28 @@ export function AuthoritiesTable({
                 )}
                 {show("action") && (
                   <td className={cn("px-3", cellY)}>
-                    <span className="inline-flex items-center rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground">
-                      {a.action}
-                    </span>
+                    <Select
+                      value={a.action}
+                      onValueChange={(action) => {
+                        updateField(a.id, "action", action)
+                        persistField(a.id, "action", action)
+                      }}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={`Action for ${a.name}`}
+                        className="gap-1 rounded-full border-border bg-background px-2.5 text-xs font-medium text-foreground shadow-none data-[size=sm]:h-7"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {actionOptions.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </td>
                 )}
                 {show("status") && (
